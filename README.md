@@ -1,6 +1,6 @@
 # Active-Transfer Bagging
 
-Associated Article  -  https://arxiv.org/[arxiv-id when submitted]
+Associated Article  -  https://arxiv.org/2602.02415
 
 # Install
 ATBagging can be installed using pip via  
