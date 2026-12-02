@@ -19,3 +19,4 @@ atb = ATBagging(random_seed=1234)
 atb.fit(Xtr,ytr)
 downselection_results = atb.downselect(n=30, Xstar=Xstar, verbose=True)
 indices = downselection_results.indices
+print(indices)

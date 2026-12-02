@@ -29,6 +29,11 @@ class DownselectResult:
     indices: np.ndarray          # selected points
     scores: np.ndarray | None    # informativeness scores
 
+@dataclass(frozen=True)
+class UpselectResult:
+    indices: np.ndarray          # selected points
+    scores: np.ndarray | None    # Mixture of informativeness and diversity
+
 class ATBagging():
     def __init__(
             self, 
@@ -459,7 +464,7 @@ class ATBagging():
             If None, defaults to Xtr (common but expensive if Xtr is large).
         tau : float
             Lengthscale parameter in similarity kernel
-        rff_R : int
+        n_rand_fourier_features : int
             Number of random Fourier features to use in kernel approximation
         q_power : float
             Power used in informativeness score transformation
@@ -510,7 +515,73 @@ class ATBagging():
             scores=self.raw_scores,
         )
 
-    def dpp_qbc(
+    def upselect(
+            self,
+            Xpool: np.ndarray | None = None,
+            n: int = 10,
+            tau: float = 2.0,
+            n_rand_fourier_features: int = 2000,
+            verbose: bool = False,
+            rng: np.random.Generator | None = None,
+            sampler: str = 'exact',
+            ):
+        '''
+        Sample n informative & diverse points from the unlabeled data pool (Xpool).
+        Calculates the informativeness for each point & a feature-space correlation 
+        matrix, then uses this to parameterize a DPP, from which the set is sampled.
+
+        Parameters
+        ----------
+        Xpool : ndarray
+            Unlabeled data pool to select from.
+        n : int
+            Desired subset size
+        tau : float
+            Lengthscale parameter in similarity kernel
+        n_rand_fourier_features : int
+            Number of random Fourier features to use in kernel approximation
+        verbose : bool
+            Toggle printing intermediate information for debugging & tracking purposes
+        rng : Optional, numpy.random.Generator
+            Numpy random number generator, if None one is created and seeded with the 
+            class's `random_seed` attribute
+        sampler : str
+            Which DPP sampling algorithm to use.
+            Options are 'exact' and 'deterministic'.
+            'exact' generates a true DPP sample using the DPPy sampling algorithm
+            'deterministic' generates a deterministic size-n MAP approximate subset
+        '''
+        if not self.is_fit:
+            raise ValueError('Bagging Ensemble must be fit prior to upselection')
+        Xtr = self.Xtr
+        if Xpool is None:
+            raise ValueError('Xpool must be provided')
+        else:
+            Xpool = np.asarray(Xpool)
+        if n<=0 or n>len(Xpool):
+            raise ValueError(f"n must be in [1, n_pool]; got n={n}, n_pool={len(Xpool)}")
+        q = self.get_ensemble_predictions(Xpool).std(1)
+        if not np.isfinite(q).all() or q.sum()<=0:
+            q = np.ones_like(q)
+        q = q/q.sum()
+        sampler_fn = self._dpp_sampler_exact \
+                    if sampler=='exact' \
+                    else self._dpp_sampler_map_greedy
+        inds, wts = sampler_fn(
+            q=q,
+            X=Xpool,
+            tau=tau,
+            n=n,
+            n_fourier_features=n_rand_fourier_features,
+            rng=rng,
+            verbose=verbose,
+        )
+        return UpselectResult(
+            indices=inds,
+            scores=wts.sum(1)
+        )
+
+    def _dpp_qbc(
         self,
         X: np.ndarray,
         preds: np.ndarray,
@@ -530,16 +601,16 @@ class ATBagging():
                     if sampler=='exact' \
                     else self._dpp_sampler_map_greedy
         q = abs(preds.std(1))
-        samples,weights = sampler_fn(q/q.sum(),X,tau=tau,n=n)
-        return samples,weights
+        samples, _ = sampler_fn(q/q.sum(),X,tau=tau,n=n)
+        return samples
     
-    def qbc(
+    def _qbc(
             self,
             preds: np.ndarray,
-            N: int = 10
+            n: int = 10
             ):
         '''
         |- query by committee (max diag) chooses whichever instances have the highest variance
         preds: individual tree predictions of XPool
         '''
-        return preds.std(1).argsort()[::-1][:N],np.ones(N)
+        return preds.std(1).argsort(descending=True)[:n],np.ones(n)

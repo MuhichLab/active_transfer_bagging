@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "atbagging"
-version = "0.1.0"
-description = "Scikit-Learn Bagging Regressor wrapper with added downselection functionaliy via the ATBagging methodology"
+version = "0.2.0"
+description = "Scikit-Learn Bagging Regressor wrapper with added downselection and upselection functionality via the ATBagging methodology"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
